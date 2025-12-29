@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Film Overview Admin</title>
+    <style>
+      :root {
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #0b1220;
+        color: #e6edf3;
+      }
+      .container {
+        max-width: 1100px;
+        margin: 0 auto;
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 22px;
+      }
+      .card {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 12px;
+        padding: 16px;
+        margin-bottom: 16px;
+      }
+      .filters {
+        display: grid;
+        grid-template-columns: 1.4fr 0.8fr 0.8fr 1fr 1fr auto auto;
+        gap: 10px;
+        align-items: end;
+      }
+      label {
+        display: block;
+        font-size: 12px;
+        opacity: 0.9;
+        margin-bottom: 6px;
+      }
+      input,
+      select {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 10px 10px;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(0, 0, 0, 0.25);
+        color: #e6edf3;
+      }
+
+      /* Make the genre dropdown behave like a scrollable list in most browsers */
+      #genre {
+        max-height: 180px;
+      }
+      button {
+        padding: 10px 14px;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(255, 255, 255, 0.12);
+        color: #e6edf3;
+        cursor: pointer;
+      }
+      button:hover {
+        background: rgba(255, 255, 255, 0.18);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 10px 8px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        vertical-align: top;
+      }
+      th {
+        font-size: 12px;
+        letter-spacing: 0.02em;
+        opacity: 0.9;
+        text-transform: uppercase;
+      }
+      .meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-top: 10px;
+        font-size: 13px;
+        opacity: 0.9;
+      }
+      .pager {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .muted {
+        opacity: 0.8;
+        font-size: 12px;
+      }
+      @media (max-width: 900px) {
+        .filters {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+  <h1>Film Overview — Simple Admin UI</h1>
+
+      <div class="card">
+        <div class="filters">
+          <div>
+            <label for="q">Title name</label>
+            <input id="q" placeholder="e.g. The Godfather" />
+          </div>
+
+          <div>
+            <label for="min">Min avg rating</label>
+            <input id="min" type="number" min="0" max="10" step="0.1" placeholder="(optional)" />
+          </div>
+
+          <div>
+            <label for="max">Max avg rating</label>
+            <input id="max" type="number" min="0" max="10" step="0.1" placeholder="(optional)" />
+          </div>
+
+          <div>
+            <label for="genre">Genre</label>
+            <select id="genre">
+              <option value="">(all)</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="sort">Sort</label>
+            <select id="sort">
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+              <option value="rating_desc">Rating ↓</option>
+              <option value="rating_asc">Rating ↑</option>
+              <option value="name_asc">Name A→Z</option>
+            </select>
+          </div>
+
+          <div>
+            <button id="searchBtn">Apply</button>
+          </div>
+
+          <div>
+            <button id="resetBtn" title="Clear all filters">Reset</button>
+          </div>
+        </div>
+        <div class="muted" style="margin-top: 10px">
+          Note: Avg rating is computed from <code>ratings</code>. Genre filter uses <code>title_genres</code>.
+        </div>
+      </div>
+
+      <div class="card">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Type</th>
+              <th>Title</th>
+              <th>Year</th>
+              <th>Avg Rating</th>
+              <th>#Ratings</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+
+        <div class="meta">
+          <div id="status">Ready.</div>
+          <div class="pager">
+            <button id="prevBtn">Prev</button>
+            <span id="pageInfo">Page 1</span>
+            <button id="nextBtn">Next</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      let page = 1;
+      const pageSize = 20;
+      let totalPages = 1;
+
+      const el = (id) => document.getElementById(id);
+
+      async function loadGenres() {
+        const res = await fetch('/api/genres');
+        const json = await res.json();
+        const select = el('genre');
+        for (const g of json.data || []) {
+          const opt = document.createElement('option');
+          opt.value = String(g.genre_id);
+          opt.textContent = g.genre_name;
+          select.appendChild(opt);
+        }
+      }
+
+      function buildQuery() {
+        const params = new URLSearchParams();
+        const q = el('q').value.trim();
+        const min = el('min').value;
+        const max = el('max').value;
+        const genreId = el('genre').value;
+        const sort = el('sort').value;
+
+        if (q) params.set('q', q);
+        if (genreId) params.set('genreId', genreId);
+        if (min !== '') params.set('minAvgRating', min);
+        if (max !== '') params.set('maxAvgRating', max);
+        if (sort) params.set('sort', sort);
+        params.set('page', String(page));
+        params.set('pageSize', String(pageSize));
+        return params;
+      }
+
+      function renderRows(items) {
+        const tbody = el('rows');
+        tbody.innerHTML = '';
+        for (const it of items) {
+          const tr = document.createElement('tr');
+          const avg = it.avg_rating === null ? '-' : Number(it.avg_rating).toFixed(1);
+          tr.innerHTML = `
+            <td>${it.title_id}</td>
+            <td>${it.type}</td>
+            <td>${it.title_name}</td>
+            <td>${it.release_year ?? '-'}</td>
+            <td>${avg}</td>
+            <td>${it.rating_count}</td>
+          `;
+          tbody.appendChild(tr);
+        }
+      }
+
+      async function loadTitles() {
+        el('status').textContent = 'Loading...';
+        const res = await fetch('/api/titles?' + buildQuery().toString());
+        const json = await res.json();
+        renderRows(json.data || []);
+        totalPages = json.meta?.totalPages ?? 1;
+        el('pageInfo').textContent = `Page ${json.meta?.page ?? page} / ${totalPages}`;
+        el('status').textContent = `Total: ${json.meta?.total ?? 0} items`;
+      }
+
+      el('searchBtn').addEventListener('click', () => {
+        page = 1;
+        loadTitles();
+      });
+
+      el('resetBtn').addEventListener('click', () => {
+        el('q').value = '';
+        el('min').value = '';
+        el('max').value = '';
+        el('genre').value = '';
+        el('sort').value = 'newest';
+        page = 1;
+        loadTitles();
+      });
+
+      el('prevBtn').addEventListener('click', () => {
+        if (page > 1) {
+          page -= 1;
+          loadTitles();
+        }
+      });
+
+      el('nextBtn').addEventListener('click', () => {
+        if (page < totalPages) {
+          page += 1;
+          loadTitles();
+        }
+      });
+
+      // Init
+      // Important: on first page load, show the full list (no search required)
+      loadGenres().then(loadTitles);
+    </script>
+  </body>
+</html>
